@@ -1,0 +1,53 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    monitor: 'medcore-monitor'
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: []
+
+rule_files: []
+
+scrape_configs:
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  - job_name: 'auth-service'
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['auth-service:3001']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: service
+        replacement: 'auth-service'
+
+  - job_name: 'patient-service'
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['patient-service:3002']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: service
+        replacement: 'patient-service'
+
+  - job_name: 'doctor-service'
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['doctor-service:3003']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: service
+        replacement: 'doctor-service'
+
+  - job_name: 'appointment-service'
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['appointment-service:3004']
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: service
+        replacement: 'appointment-service'

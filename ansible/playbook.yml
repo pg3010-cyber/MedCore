@@ -1,0 +1,155 @@
+---
+# playbook.yml — Install Docker and kubectl on Ubuntu 22.04
+
+- name: MedCore Server Setup — Install Docker and kubectl
+  hosts: medcore_servers
+  become: true
+  gather_facts: true
+
+  vars:
+    docker_version: "26.1.4"
+    kubectl_version: "v1.29.6"
+
+  tasks:
+    # ── System Update ──────────────────────────────────────────────────────────
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Install prerequisite packages
+      apt:
+        name:
+          - apt-transport-https
+          - ca-certificates
+          - curl
+          - gnupg
+          - lsb-release
+          - software-properties-common
+          - unzip
+          - git
+        state: present
+
+    # ── Docker Installation ───────────────────────────────────────────────────
+    - name: Add Docker's official GPG key
+      apt_key:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        state: present
+
+    - name: Add Docker repository
+      apt_repository:
+        repo: "deb [arch=amd64] https://download.docker.com/linux/ubuntu {{ ansible_distribution_release }} stable"
+        state: present
+        filename: docker
+
+    - name: Install Docker Engine
+      apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+        update_cache: yes
+
+    - name: Start and enable Docker service
+      systemd:
+        name: docker
+        state: started
+        enabled: yes
+
+    - name: Add ubuntu user to docker group
+      user:
+        name: "{{ ansible_user }}"
+        groups: docker
+        append: yes
+
+    - name: Verify Docker installation
+      command: docker --version
+      register: docker_version_output
+      changed_when: false
+
+    - name: Print Docker version
+      debug:
+        msg: "Docker version: {{ docker_version_output.stdout }}"
+
+    # ── kubectl Installation ───────────────────────────────────────────────────
+    - name: Download kubectl
+      get_url:
+        url: "https://dl.k8s.io/release/{{ kubectl_version }}/bin/linux/amd64/kubectl"
+        dest: /usr/local/bin/kubectl
+        mode: "0755"
+        force: yes
+
+    - name: Verify kubectl installation
+      command: kubectl version --client
+      register: kubectl_version_output
+      changed_when: false
+
+    - name: Print kubectl version
+      debug:
+        msg: "kubectl version: {{ kubectl_version_output.stdout }}"
+
+    # ── AWS CLI Installation ───────────────────────────────────────────────────
+    - name: Download AWS CLI v2
+      get_url:
+        url: "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"
+        dest: /tmp/awscliv2.zip
+
+    - name: Unzip AWS CLI
+      unarchive:
+        src: /tmp/awscliv2.zip
+        dest: /tmp/
+        remote_src: yes
+
+    - name: Install AWS CLI
+      command: /tmp/aws/install --update
+      args:
+        creates: /usr/local/bin/aws
+
+    - name: Verify AWS CLI installation
+      command: aws --version
+      register: aws_version_output
+      changed_when: false
+
+    - name: Print AWS CLI version
+      debug:
+        msg: "AWS CLI: {{ aws_version_output.stdout }}"
+
+    # ── Firewall Setup ────────────────────────────────────────────────────────
+    - name: Allow SSH through UFW
+      ufw:
+        rule: allow
+        port: "22"
+        proto: tcp
+
+    - name: Allow HTTP through UFW
+      ufw:
+        rule: allow
+        port: "80"
+        proto: tcp
+
+    - name: Allow HTTPS through UFW
+      ufw:
+        rule: allow
+        port: "443"
+        proto: tcp
+
+    - name: Enable UFW
+      ufw:
+        state: enabled
+        policy: deny
+
+    # ── MedCore Directories ───────────────────────────────────────────────────
+    - name: Create MedCore app directory
+      file:
+        path: /opt/medcore
+        state: directory
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0755"
+
+    - name: Display completion message
+      debug:
+        msg: "✅ Server setup complete! Docker, kubectl, and AWS CLI installed successfully."

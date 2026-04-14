@@ -1,0 +1,164 @@
+version: "3.9"
+
+networks:
+  medcore-network:
+    driver: bridge
+
+volumes:
+  prometheus-data:
+  grafana-data:
+
+services:
+  # ─── Seed Service ───────────────────────────────────────────────────────────
+  seed:
+    build:
+      context: ./scripts/seed
+      dockerfile: Dockerfile
+    container_name: medcore-seed
+    environment:
+      MONGO_URI: ${MONGO_URI}
+    networks:
+      - medcore-network
+    restart: "no"
+
+  # ─── Auth Service ───────────────────────────────────────────────────────────
+  auth-service:
+    build:
+      context: ./services/auth-service
+    image: parig3010/medcore-auth:latest
+    container_name: medcore-auth
+    restart: unless-stopped
+    environment:
+      MONGO_URI: ${MONGO_URI}
+      JWT_SECRET: ${JWT_SECRET}
+      PORT: 3001
+    ports:
+      - "3001:3001"
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    networks:
+      - medcore-network
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ─── Patient Service ────────────────────────────────────────────────────────
+  patient-service:
+    build:
+      context: ./services/patient-service
+    image: parig3010/medcore-patient:latest
+    container_name: medcore-patient
+    restart: unless-stopped
+    environment:
+      MONGO_URI: ${MONGO_URI}
+      JWT_SECRET: ${JWT_SECRET}
+      PORT: 3002
+    ports:
+      - "3002:3002"
+    networks:
+      - medcore-network
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ─── Doctor Service ─────────────────────────────────────────────────────────
+  doctor-service:
+    build:
+      context: ./services/doctor-service
+    image: parig3010/medcore-doctor:latest
+    container_name: medcore-doctor
+    restart: unless-stopped
+    environment:
+      MONGO_URI: ${MONGO_URI}
+      JWT_SECRET: ${JWT_SECRET}
+      PORT: 3003
+    ports:
+      - "3003:3003"
+    networks:
+      - medcore-network
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3003/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ─── Appointment Service ────────────────────────────────────────────────────
+  appointment-service:
+    build:
+      context: ./services/appointment-service
+    image: parig3010/medcore-appointment:latest
+    container_name: medcore-appointment
+    restart: unless-stopped
+    environment:
+      MONGO_URI: ${MONGO_URI}
+      JWT_SECRET: ${JWT_SECRET}
+      PORT: 3004
+    ports:
+      - "3004:3004"
+    networks:
+      - medcore-network
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3004/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ─── Frontend ───────────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+    image: parig3010/medcore-frontend:latest
+    container_name: medcore-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - auth-service
+      - patient-service
+      - doctor-service
+      - appointment-service
+    networks:
+      - medcore-network
+
+  # ─── Prometheus ─────────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.52.0
+    container_name: medcore-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.console.libraries=/etc/prometheus/console_libraries
+      - --web.console.templates=/etc/prometheus/consoles
+      - --web.enable-lifecycle
+    ports:
+      - "9090:9090"
+    networks:
+      - medcore-network
+
+  # ─── Grafana ────────────────────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:11.0.0
+    container_name: medcore-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/medcore.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - medcore-network
